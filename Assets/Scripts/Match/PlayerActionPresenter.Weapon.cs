@@ -6,8 +6,8 @@ using Shields.Players;
 namespace Shields.Match
 {
     /// <summary>
-    /// Weapon presentation for Attack and Charged Attack: the same right hand that pulls
-    /// the Charge card draws the weapon from the hip, aims it where the player looks while
+    /// Weapon presentation for Attack and Charged Attack: the right hand (never used for
+    /// cards; the left hand draws those) draws the weapon from the hip, aims it where the player looks while
     /// a target is chosen, locks onto the chosen player once known, fires, and holsters.
     ///
     /// Presentation only. Nothing here decides a target or an outcome: free aim follows
@@ -225,9 +225,7 @@ namespace Shields.Match
                 player.Weapon == null || player.WeaponHolsterAnchor == null)
                 return null;
 
-            // One action owns the right hand at a time.
-            StopMotion(seat);
-
+            // The weapon is the right hand's alone; card draws (left hand) carry on beside it.
             WeaponRig previous;
             bool carried = false;
             if (_weapons.TryGetValue(seat, out previous) && previous.Routine != null)

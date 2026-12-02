@@ -279,7 +279,7 @@ namespace Shields.Match
             else
                 _presenter.EndWeaponAim(_localPlayerIndex);
 
-            if (pending != PendingAction.None) _presenter.BeginTargeting(_localPlayerIndex);
+            if (pending != PendingAction.None) _presenter.BeginTargeting(_localPlayerIndex, pending == PendingAction.ChargedAttack);
             else _presenter.EndTargeting(_localPlayerIndex);
         }
 

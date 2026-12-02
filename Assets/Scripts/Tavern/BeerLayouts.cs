@@ -70,8 +70,9 @@ namespace Shields.Tavern
 
     /// <summary>
     /// Seat-local spots for delivered mugs, on the player's LEFT near the table edge:
-    /// the Health cards sit in the middle, the Shield, Charge and reveal cards toward the
-    /// centre and the player's right. Built from the live layout metrics, so it adapts to
+    /// the Health cards sit in the middle, the Shield and reveal cards toward the centre and
+    /// the stored Charge card beside the Shield on the player's left (further in than the
+    /// edge row). Built from the live layout metrics, so it adapts to
     /// 3 to 8 players: rows run along the edge from the player toward the left neighbour,
     /// stopping clear of both seats' cards, then continue on rows further in.
     /// </summary>

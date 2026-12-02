@@ -8,9 +8,14 @@ using Shields.Table;
 namespace Shields.Match
 {
     /// <summary>
-    /// Procedural action presentation. The first Charge lives here: the right hand
-    /// reaches the deck, pulls the face-down card to the Charge slot and returns, then a
-    /// purple flame starts burning on the card and keeps burning while the Charge exists.
+    /// Procedural action presentation. The first Charge lives here: the LEFT hand reaches
+    /// the deck, pulls the face-down card to the Charge slot on the player's left and
+    /// returns, then a purple flame starts burning on the card and keeps burning while the
+    /// Charge exists.
+    ///
+    /// Hand roles, for every action: the LEFT hand handles cards and the deck (first
+    /// Charge, and the draw and throw of Attack, Replace Shield and Charged Attack); the
+    /// RIGHT hand handles the weapon (draw, aim, fire, holster).
     ///
     /// It decides nothing. It is told that an action already resolved, from the same
     /// public result every machine receives, and it only moves visuals that public state
@@ -23,7 +28,8 @@ namespace Shields.Match
     /// lives exactly as long as the authoritative stored Charge.
     ///
     /// The weapon (right hand), the left-hand draw and throw shared by every targeted
-    /// action, and the hit reaction live in the other parts of this class.
+    /// action, and the hit reaction live in the other parts of this class. One left-hand
+    /// sequence owns the hand at a time: starting one hands the hand over from the other.
     /// </summary>
     [DisallowMultipleComponent]
     public partial class PlayerActionPresenter : MonoBehaviour
@@ -40,12 +46,6 @@ namespace Shields.Match
         [Header("First Charge Motion")]
         [Tooltip("Gap between the palm and the top of the deck while grabbing. Small: the hand rests on the deck.")]
         [SerializeField] float palmClearance = 0.006f;
-
-        [Tooltip("Direction the fingers point in the hand's resting local space. Aimed at the deck, level, while grabbing.")]
-        [SerializeField] Vector3 handFingerAxis = new Vector3(0.365f, -0.930f, -0.039f);
-
-        [Tooltip("Direction the back of the hand faces in its resting local space. Turned straight up while grabbing.")]
-        [SerializeField] Vector3 handBackAxis = new Vector3(0.491f, 0.156f, 0.857f);
 
         [Tooltip("Peak height of the card's arc on its way to the Charge slot.")]
         [SerializeField] float cardArcHeight = 0.05f;
@@ -67,7 +67,7 @@ namespace Shields.Match
 
         const string FlameName = "ChargeFlameVFX";
 
-        // Top of the card face above the card root (Face sits at 0.001 and is 0.002 thick).
+        // Just above the card's printed top side (the card is centred at 0.001 and 0.0016 thick).
         const float CardFaceTop = 0.002f;
 
         sealed class HandMotion
@@ -209,14 +209,15 @@ namespace Shields.Match
 
         void StartFirstCharge(int seat, bool confirmed)
         {
-            // One action owns the right hand at a time: a drawn weapon goes straight back,
-            // and a left hand waiting on the deck for a target is no longer needed.
-            ReleaseWeapon(seat, true);
-            CancelThrowAnticipation(seat);
+            // LEFT hand = cards and the deck, RIGHT hand = the weapon. A weapon drawn for a
+            // targeting that ended is put away as usual, and the left hand leaves whatever
+            // targeted pose it held (from where it is: no snap).
+            EndWeaponAim(seat);
+            ReleaseLeftHandForFirstCharge(seat);
             StopMotion(seat);
 
             PlayerCharacter player = _table != null ? _table.GetPlayer(seat) : null;
-            Transform hand = player != null ? player.RightHandAnchor : null;
+            Transform hand = CardDrawHand(player);
 
             if (hand == null || _deck == null)
             {
@@ -224,6 +225,10 @@ namespace Shields.Match
                 if (confirmed) RevealPending(seat, false);
                 return;
             }
+
+            // A drink in progress lets go of the hand (and re-seeds its true rest) first.
+            System.Action<int> claimed = LeftHandClaimed;
+            if (claimed != null) claimed(seat);
 
             Pose rest = RestPoseOf(hand);
 
@@ -234,7 +239,7 @@ namespace Shields.Match
                 Palm = hand.Find("PalmContact"),
                 RestPosition = rest.position,
                 RestRotation = rest.rotation,
-                Fingers = player.RightHand,
+                Fingers = CardDrawFingers(player),
                 Confirmed = confirmed
             };
             motion.GrabRotation = FlatGrabRotation(motion, player);
@@ -423,10 +428,26 @@ namespace Shields.Match
             if (part != null && !_restPoses.ContainsKey(part)) _restPoses[part] = localRest;
         }
 
-        /// <summary>True while a first Charge or the weapon (draw, aim, fire, holster) owns the seat's right hand.</summary>
+        /// <summary>True while the weapon (draw, aim, fire, holster) owns the seat's right hand.</summary>
         public bool IsRightHandBusy(int seat)
         {
-            return _motions.ContainsKey(seat) || _weapons.ContainsKey(seat);
+            return _weapons.ContainsKey(seat);
+        }
+
+        /// <summary>
+        /// The hand that draws every card from the deck, for every action (first Charge,
+        /// Attack, Replace Shield, Charged Attack): always the LEFT. The right hand is the
+        /// weapon's.
+        /// </summary>
+        public static Transform CardDrawHand(PlayerCharacter player)
+        {
+            return player != null ? player.LeftHandAnchor : null;
+        }
+
+        /// <summary>The finger rig of <see cref="CardDrawHand"/>.</summary>
+        public static HandRig CardDrawFingers(PlayerCharacter player)
+        {
+            return player != null ? player.LeftHand : null;
         }
 
         // ------------------------------------------------------------------ cards and flame
@@ -482,7 +503,7 @@ namespace Shields.Match
         Quaternion FlatGrabRotation(HandMotion m, PlayerCharacter player)
         {
             Vector3 fingers, back;
-            RestAxesOf(m.Fingers, m.Hand, handFingerAxis, handBackAxis, out fingers, out back);
+            RestAxesOf(m.Fingers, m.Hand, leftHandFingerAxis, leftHandBackAxis, out fingers, out back);
 
             Quaternion world = FlatHandWorldRotation(player, fingers, back);
 

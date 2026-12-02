@@ -1,5 +1,6 @@
 using System;
 using Shields.Online;
+using TMPro;
 using UnityEngine;
 
 namespace Shields.Match
@@ -35,6 +36,16 @@ namespace Shields.Match
         public static bool BeerPanel;
 
         public static Frame Latest;
+
+        /// <summary>
+        /// The screen HUD's own text font (Bowlby One SC), published by the HUD while it is
+        /// enabled, so match presentation text matches it without a second font. Null when
+        /// no replacement HUD is running.
+        /// </summary>
+        public static TMP_FontAsset HudFont;
+
+        /// <summary>The screen HUD's strong text style for <see cref="HudFont"/> (soft dark underlay), or null.</summary>
+        public static Material HudTextMaterial;
 
         /// <summary>Raised for every headline / detail the match HUD shows (starts, resolved actions).</summary>
         public static event Action<string, string> Feedback;
@@ -80,6 +91,8 @@ namespace Shields.Match
             Active = false;
             BeerPanel = false;
             Latest = default;
+            HudFont = null;
+            HudTextMaterial = null;
             Feedback = null;
             Result = null;
             ActionStarted = null;

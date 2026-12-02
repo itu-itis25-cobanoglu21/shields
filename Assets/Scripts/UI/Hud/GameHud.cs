@@ -29,6 +29,7 @@ namespace Shields.UI
         readonly HudModel _model = new HudModel();
         Canvas _canvas;
         GameHudView _view;
+        TavernUI _ui;
 
         MatchBootstrap _boot;
         NetworkMatchController _online;
@@ -53,6 +54,8 @@ namespace Shields.UI
         {
             HudOverride.Active = true;
             HudOverride.BeerPanel = true;
+            HudOverride.HudFont = bowlby;
+            if (_ui != null) HudOverride.HudTextMaterial = _ui.Strong;
             HudOverride.Result += OnResult;
             if (_canvas != null) _canvas.gameObject.SetActive(true);
         }
@@ -62,6 +65,8 @@ namespace Shields.UI
             HudOverride.Result -= OnResult;
             HudOverride.Active = false;
             HudOverride.BeerPanel = false;
+            if (HudOverride.HudFont == bowlby) HudOverride.HudFont = null;
+            if (_ui != null && HudOverride.HudTextMaterial == _ui.Strong) HudOverride.HudTextMaterial = null;
             if (_canvas != null) _canvas.gameObject.SetActive(false);
         }
 
@@ -78,7 +83,9 @@ namespace Shields.UI
 
             TavernUI.EnsureEventSystem();
             _canvas = TavernUI.MakeCanvas(transform, "GameHudCanvas", 5);
-            _view = new GameHudView(this, _canvas, new TavernUI(bowlby, knewave));
+            _ui = new TavernUI(bowlby, knewave);
+            _view = new GameHudView(this, _canvas, _ui);
+            if (isActiveAndEnabled) HudOverride.HudTextMaterial = _ui.Strong;
         }
 
         void OnResult(PublicActionResult result, int localSeat)

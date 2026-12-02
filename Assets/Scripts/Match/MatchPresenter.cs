@@ -45,7 +45,7 @@ namespace Shields.Match
         readonly float _feedbackSeconds;
 
         readonly Dictionary<int, WorldLabel> _statusLabels = new Dictionary<int, WorldLabel>();
-        readonly List<GameObject> _revealedCards = new List<GameObject>();
+        readonly ActionResultDisplay _resultDisplay;
 
         CardView _highlightedShield;
 
@@ -75,6 +75,7 @@ namespace Shields.Match
             _actions = actions;
             _localPlayerIndex = localPlayerIndex;
             _feedbackSeconds = feedbackSeconds;
+            _resultDisplay = new ActionResultDisplay(cardViewPrefab);
 
             if (_actions != null) _actions.Bind(table, deckView, cardViewPrefab, discardView);
         }
@@ -206,6 +207,11 @@ namespace Shields.Match
             bool targeted = result.TargetIndex >= 0 && !result.StoredHiddenCharge &&
                 (shot || result.ActionType == TurnActionType.ReplaceShield);
 
+            // The target's Shield as the table showed it before this action (public state;
+            // an Attack never changes it), for the centre comparison.
+            PublicMatchSnapshot before = synced && _previous.IsValid ? _previous : _displayed;
+            PublicCard targetShield = ShieldOf(before, result.TargetIndex);
+
             if (targeted && _actions != null)
             {
                 // Keep the table on the state from before this action until its card lands.
@@ -219,14 +225,26 @@ namespace Shields.Match
                     Draw(_displayed, true);
                 }
 
-                _actions.PlayTargetedAction(result.ActorIndex, result.TargetIndex, DrawnCard(result),
+                // A Charged Attack throws both Charge cards: the stored one (revealed first)
+                // beside the one drawn now.
+                PlayingCard storedCharge = result.IsChargedAttack && result.RevealedCardCount == 2
+                    ? result.RevealedCards[0].ToPlayingCard()
+                    : PlayingCard.Nothing;
+
+                _actions.PlayTargetedAction(result.ActorIndex, result.TargetIndex, DrawnCard(result), storedCharge,
                     result.ActionType == TurnActionType.ReplaceShield, shot, result.Damage, ShotSeed(result),
                     () =>
                     {
-                        RevealResult(result);
+                        RevealResult(result, targetShield, false);
                         if (onRevealed != null) onRevealed();
                     },
-                    () => ReleaseHold(token));
+                    () =>
+                    {
+                        // The shot has fired or the Shield has been handed over: the
+                        // outcome line joins the comparison, unless a newer action took over.
+                        if (token == _holdToken) _resultDisplay.ShowOutcome();
+                        ReleaseHold(token);
+                    });
                 return;
             }
 
@@ -236,12 +254,22 @@ namespace Shields.Match
             if (shot && result.TargetIndex >= 0 && _actions != null)
                 _actions.PlayAttack(result.ActorIndex, result.TargetIndex, result.Damage, ShotSeed(result));
 
-            RevealResult(result);
+            RevealResult(result, targetShield, true);
             if (onRevealed != null) onRevealed();
         }
 
-        /// <summary>The public reveal of a result: the action text, and the cards it turned face up.</summary>
-        void RevealResult(PublicActionResult result)
+        static PublicCard ShieldOf(PublicMatchSnapshot snapshot, int playerIndex)
+        {
+            if (!snapshot.IsValid || playerIndex < 0 || playerIndex >= snapshot.PlayerCount) return PublicCard.None;
+            return snapshot.Players[playerIndex].ShieldCard;
+        }
+
+        /// <summary>
+        /// The public reveal of a result: the action text and the centre comparison of the
+        /// cards it turned face up. <paramref name="outcomeNow"/>: the result has already
+        /// played out, so the outcome line shows at once.
+        /// </summary>
+        void RevealResult(PublicActionResult result, PublicCard targetShield, bool outcomeNow)
         {
             if (_table == null) return;
 
@@ -255,16 +283,25 @@ namespace Shields.Match
                 label.Expire(_feedbackSeconds);
             }
 
-            // Attack cards and completed Charge cards are public once revealed. A new
-            // Shield is already visible on the table, and a first Charge reveals nothing.
-            if (result.ActionType != TurnActionType.ReplaceShield) ShowRevealedCards(result.RevealedCards);
+            // The centre comparison: Attack → Shield, Charge + Charge → Shield, or
+            // new Shield ↻ old Shield. A first Charge reveals nothing and shows nothing.
+            ActionResultComparison comparison = ActionResultComparison.From(result, targetShield);
+            // This machine's own move shows on its screen instead of over the table (its view
+            // is usually held on the target); everyone else sees it over the table centre.
+            // The local seat comes from the existing participant to seat mapping.
+            if (comparison.IsValid)
+                _resultDisplay.Show(comparison, _table.DeckAimPoint, outcomeNow,
+                    ActionResultComparison.ShowsOnTable(result, _localPlayerIndex),
+                    ActionResultComparison.ShowsOnActorScreen(result, _localPlayerIndex));
 
-            // Both Charge cards are revealed together: the stored one turns face up in its
-            // slot as the second lands. It leaves with the Charge when the state catches up.
+            // Both Charge cards are revealed together. Normally the stored one was thrown
+            // beside the second and turned up there; only if it never left its slot (no
+            // animation) does it turn face up in place. It leaves with the Charge when the
+            // state catches up.
             if (result.IsChargedAttack && result.RevealedCardCount == 2)
             {
                 PlayerTableArea area = _table.GetAreaForPlayer(result.ActorIndex);
-                if (area != null && area.ChargeView != null)
+                if (area != null && area.ChargeView != null && area.ChargeView.gameObject.activeInHierarchy)
                     area.ChargeView.Bind(result.RevealedCards[0].ToPlayingCard(), result.ActorIndex);
             }
         }
@@ -295,45 +332,6 @@ namespace Shields.Match
             Show(_held);
         }
 
-        void ShowRevealedCards(IReadOnlyList<PublicCard> cards)
-        {
-            ClearRevealedCards();
-            if (cards == null || cards.Count == 0 || _cardViewPrefab == null) return;
-
-            Camera view = Camera.main;
-            if (view == null) return;
-
-            Vector3 center = _table.DeckAimPoint + Vector3.up * 0.2f;
-            Vector3 toCamera = view.transform.position - center;
-            Vector3 right = Vector3.Cross(Vector3.up, new Vector3(toCamera.x, 0f, toCamera.z)).normalized;
-
-            // Stood upright and turned toward the local camera so the faces are readable.
-            Quaternion facing = Quaternion.LookRotation(Vector3.up, toCamera);
-            float spacing = 0.11f;
-
-            for (int i = 0; i < cards.Count; i++)
-            {
-                CardView card = Object.Instantiate(_cardViewPrefab);
-                card.Bind(cards[i].ToPlayingCard(), -1);
-                card.transform.SetPositionAndRotation(
-                    center - right * ((i - (cards.Count - 1) * 0.5f) * spacing), facing);
-                card.transform.localScale = Vector3.one * 1.5f;
-
-                // Presentation only: never a crosshair target.
-                foreach (Collider collider in card.GetComponentsInChildren<Collider>()) collider.enabled = false;
-
-                Object.Destroy(card.gameObject, _feedbackSeconds);
-                _revealedCards.Add(card.gameObject);
-            }
-        }
-
-        void ClearRevealedCards()
-        {
-            for (int i = 0; i < _revealedCards.Count; i++)
-                if (_revealedCards[i] != null) Object.Destroy(_revealedCards[i]);
-
-            _revealedCards.Clear();
-        }
 
         /// <summary>First line of the action text, e.g. "ATTACK → PLAYER 3".</summary>
         public static string Headline(PublicActionResult result)
@@ -430,10 +428,15 @@ namespace Shields.Match
 
         // ------------------------------------------------------------------ targeting pose
 
-        /// <summary>Targeted action selected: lean in and rest the left hand on the Draw Pile.</summary>
-        public void BeginTargeting(int seat)
+        /// <summary>
+        /// Targeted action selected: lean in and rest the left hand on the Draw Pile, or for
+        /// a Charged Attack, pull a face-down presentation card onto the stored Charge and
+        /// hold the burning stack down with the left hand. Presentation only: no card is
+        /// drawn until the host resolves the chosen target.
+        /// </summary>
+        public void BeginTargeting(int seat, bool chargedAttack)
         {
-            if (_actions != null) _actions.BeginTargeting(seat);
+            if (_actions != null) _actions.BeginTargeting(seat, chargedAttack);
         }
 
         /// <summary>Targeting ended without a chosen target: back to idle.</summary>
@@ -476,7 +479,7 @@ namespace Shields.Match
             _holdToken++;
 
             SetTargetHighlight(-1);
-            ClearRevealedCards();
+            _resultDisplay.Clear();
 
             if (_actions != null) _actions.Clear();
 

@@ -421,7 +421,7 @@ namespace Shields.Network
             else
                 _presenter.EndWeaponAim(LocalSeat);
 
-            if (pending != PendingAction.None) _presenter.BeginTargeting(LocalSeat);
+            if (pending != PendingAction.None) _presenter.BeginTargeting(LocalSeat, pending == PendingAction.ChargedAttack);
             else _presenter.EndTargeting(LocalSeat);
         }
 

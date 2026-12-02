@@ -32,11 +32,17 @@ namespace Shields.Table
         [Tooltip("Landscape Shield card, in front of the Health cards toward the table centre.")]
         [SerializeField] Transform horizontalCardSlot;
 
-        [Tooltip("Face-down stored Charge card, beside the Shield. Created at runtime when missing.")]
+        [Tooltip("Face-down stored Charge card, beside the Shield on the player's LEFT. Created at runtime when missing.")]
         [SerializeField] Transform chargeSlot;
 
-        [Tooltip("Local position used when the Charge slot has to be created at runtime.")]
-        [SerializeField] Vector3 chargeSlotLocalPosition = new Vector3(0.1f, 0f, 0.085f);
+        /// <summary>
+        /// Where the stored Charge card lies in the area's own frame (+Z toward the table
+        /// centre, +X the seated player's right): beside the Shield on the player's LEFT,
+        /// the side the left hand holds the charged stack down on. Relative to the area,
+        /// so it is the player's own left at every seat. Not serialized on purpose: a
+        /// stale scene or prefab value can never put it back on the right.
+        /// </summary>
+        public static readonly Vector3 ChargeSlotLocalPosition = new Vector3(-0.1f, 0f, 0.085f);
 
         [Tooltip("Where a drawn action card (Attack, Replace Shield, Charged Attack) lands and is revealed: beyond the Shield, toward the table centre. Presentation only. Created at runtime when missing.")]
         [SerializeField] Transform actionRevealAnchor;
@@ -69,7 +75,7 @@ namespace Shields.Table
                 {
                     chargeSlot = new GameObject("ChargeSlot").transform;
                     chargeSlot.SetParent(transform, false);
-                    chargeSlot.localPosition = chargeSlotLocalPosition;
+                    chargeSlot.localPosition = ChargeSlotLocalPosition;
                 }
 
                 return chargeSlot;
@@ -167,10 +173,31 @@ namespace Shields.Table
                 view.Bind(cards[i], playerIndex);
                 view.PlaceAt(slots[i], false);
 
+                // The front slot is laid out for the landscape Shield; a portrait card there
+                // would reach back over the Health cards, so it sits a little further forward
+                // until the roles are arranged (ArrangeRoles puts it back on its slot).
+                if (slots[i] == horizontalCardSlot) view.transform.localPosition = DealtFrontOffset();
+
                 _cardViews.Add(view);
             }
 
             return _cardViews;
+        }
+
+        /// <summary>Portrait card length and the gap kept between the dealt cards, in area units.</summary>
+        public const float CardLength = 0.088f;
+        public const float DealtCardGap = 0.008f;
+
+        /// <summary>
+        /// How far forward of its slot the front card lies while all three dealt cards are
+        /// portrait, so it clears the two Health cards by <see cref="DealtCardGap"/>.
+        /// </summary>
+        public Vector3 DealtFrontOffset()
+        {
+            if (horizontalCardSlot == null || verticalCardSlotLeft == null) return Vector3.zero;
+
+            float spacing = horizontalCardSlot.localPosition.z - verticalCardSlotLeft.localPosition.z;
+            return new Vector3(0f, 0f, Mathf.Max(0f, CardLength + DealtCardGap - spacing));
         }
 
         /// <summary>
